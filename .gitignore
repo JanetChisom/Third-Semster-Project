@@ -1,0 +1,9 @@
+.terraform/
+.terraform-emulator/
+*.tfstate
+*.tfstate.*
+emulator_override.tf
+emulator.tfstate*
+*.pem
+*.csv
+.env

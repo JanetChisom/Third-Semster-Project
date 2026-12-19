@@ -1,0 +1,9 @@
+cartDatabase:
+  type: redis
+  inClusterRedis:
+    create: false
+frontend:
+  externalService: false
+  platform: aws
+loadGenerator:
+  create: true
