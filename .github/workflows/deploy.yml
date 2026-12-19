@@ -71,6 +71,8 @@ jobs:
         run: aws sts get-caller-identity
 
       - uses: azure/setup-helm@v4
+        with:
+          version: v3.17.3
       - name: Kubeconfig
         run: aws eks update-kubeconfig --name "$CLUSTER" --region "$AWS_REGION"
 
