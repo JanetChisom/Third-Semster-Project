@@ -65,9 +65,19 @@ jobs:
         with:
           role-to-assume: ${{ env.ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
+
+      # CHECK 1: shows which role GitHub is using
+      - name: Who am I (check)
+        run: aws sts get-caller-identity
+
       - uses: azure/setup-helm@v4
       - name: Kubeconfig
         run: aws eks update-kubeconfig --name "$CLUSTER" --region "$AWS_REGION"
+
+      # CHECK 2: shows if the cluster accepts this role
+      - name: Cluster access (check)
+        run: kubectl get nodes
+
       - name: Install AWS Load Balancer Controller
         run: |
           VPC_ID=$(aws ec2 describe-vpcs --filters Name=tag:Name,Values=project-bedrock-vpc --query 'Vpcs[0].VpcId' --output text)
