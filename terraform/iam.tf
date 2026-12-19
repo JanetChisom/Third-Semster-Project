@@ -1,5 +1,5 @@
 locals {
-  github_sub = "repo:${var.github_repo}:*"
+  github_sub = "repo:JanetChisom@264261902/Third-Semster-Project@1500692420:*"
 }
 
 # ---- EKS cluster role ----
