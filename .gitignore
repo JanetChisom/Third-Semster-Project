@@ -6,4 +6,4 @@ emulator_override.tf
 emulator.tfstate*
 *.pem
 *.csv
-.env
+.env.dev-kubeconfig
