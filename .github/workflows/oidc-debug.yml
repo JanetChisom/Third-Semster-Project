@@ -1,0 +1,32 @@
+name: oidc-debug
+on: workflow_dispatch
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  debug:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Show OIDC claims
+        run: |
+          TOKEN=$(curl -sS -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sts.amazonaws.com" | jq -r .value)
+          P=$(echo "$TOKEN" | cut -d. -f2 | tr '_-' '/+')
+          while [ $(( ${#P} % 4 )) -ne 0 ]; do P="${P}="; done
+          SUB=$(echo "$P" | base64 -d | jq -r .sub)
+          echo "SUBJECT: $SUB"
+          echo "::notice title=OIDC subject::$SUB"
+      - name: Try the AWS login
+        id: aws
+        continue-on-error: true
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::915639744855:role/bedrock-github-actions
+          aws-region: us-east-1
+          disable-retry: true
+      - name: Result
+        run: |
+          echo "LOGIN OUTCOME: ${{ steps.aws.outcome }}"
+          if [ "${{ steps.aws.outcome }}" = "success" ]; then aws sts get-caller-identity; fi
