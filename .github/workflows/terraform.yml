@@ -13,6 +13,7 @@ permissions:
 
 env:
   AWS_REGION: us-east-1
+  ROLE_ARN: arn:aws:iam::915639744855:role/bedrock-github-actions
 
 jobs:
   plan:
@@ -24,10 +25,32 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v4
-      - uses: aws-actions/configure-aws-credentials@v4
+      - name: AWS login (OIDC action)
+        id: awslogin
+        continue-on-error: true
+        uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: arn:aws:iam::915639744855:role/bedrock-github-actions
-          aws-region: us-east-1
+          role-to-assume: ${{ env.ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          disable-retry: true
+      - name: AWS login (CLI fallback)
+        if: steps.awslogin.outcome != 'success'
+        run: |
+          TOKEN=$(curl -sS -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sts.amazonaws.com" | jq -r .value)
+          echo "::add-mask::$TOKEN"
+          C=$(aws sts assume-role-with-web-identity --region us-east-1 --role-arn "$ROLE_ARN" --role-session-name github-actions --web-identity-token "$TOKEN" --query Credentials --output json)
+          AK=$(echo "$C" | jq -r .AccessKeyId)
+          SK=$(echo "$C" | jq -r .SecretAccessKey)
+          ST=$(echo "$C" | jq -r .SessionToken)
+          echo "::add-mask::$SK"
+          echo "::add-mask::$ST"
+          {
+            echo "AWS_ACCESS_KEY_ID=$AK"
+            echo "AWS_SECRET_ACCESS_KEY=$SK"
+            echo "AWS_SESSION_TOKEN=$ST"
+            echo "AWS_DEFAULT_REGION=us-east-1"
+            echo "AWS_REGION=us-east-1"
+          } >> "$GITHUB_ENV"
       - uses: hashicorp/setup-terraform@v3
         with:
           terraform_version: "^1.11.0"
@@ -62,10 +85,32 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v4
-      - uses: aws-actions/configure-aws-credentials@v4
+      - name: AWS login (OIDC action)
+        id: awslogin
+        continue-on-error: true
+        uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: arn:aws:iam::915639744855:role/bedrock-github-actions
-          aws-region: us-east-1
+          role-to-assume: ${{ env.ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          disable-retry: true
+      - name: AWS login (CLI fallback)
+        if: steps.awslogin.outcome != 'success'
+        run: |
+          TOKEN=$(curl -sS -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sts.amazonaws.com" | jq -r .value)
+          echo "::add-mask::$TOKEN"
+          C=$(aws sts assume-role-with-web-identity --region us-east-1 --role-arn "$ROLE_ARN" --role-session-name github-actions --web-identity-token "$TOKEN" --query Credentials --output json)
+          AK=$(echo "$C" | jq -r .AccessKeyId)
+          SK=$(echo "$C" | jq -r .SecretAccessKey)
+          ST=$(echo "$C" | jq -r .SessionToken)
+          echo "::add-mask::$SK"
+          echo "::add-mask::$ST"
+          {
+            echo "AWS_ACCESS_KEY_ID=$AK"
+            echo "AWS_SECRET_ACCESS_KEY=$SK"
+            echo "AWS_SESSION_TOKEN=$ST"
+            echo "AWS_DEFAULT_REGION=us-east-1"
+            echo "AWS_REGION=us-east-1"
+          } >> "$GITHUB_ENV"
       - uses: hashicorp/setup-terraform@v3
         with:
           terraform_version: "^1.11.0"

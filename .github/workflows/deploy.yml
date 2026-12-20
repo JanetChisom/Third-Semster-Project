@@ -35,11 +35,33 @@ jobs:
           - { service: shippingservice, context: src/shippingservice }
     steps:
       - uses: actions/checkout@v4
-
-      - uses: aws-actions/configure-aws-credentials@v4
+      - name: AWS login (OIDC action)
+        id: awslogin
+        continue-on-error: true
+        uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ env.ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
+          disable-retry: true
+      - name: AWS login (CLI fallback)
+        if: steps.awslogin.outcome != 'success'
+        shell: bash
+        run: |
+          TOKEN=$(curl -sS -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sts.amazonaws.com" | jq -r .value)
+          echo "::add-mask::$TOKEN"
+          C=$(aws sts assume-role-with-web-identity --region us-east-1 --role-arn "$ROLE_ARN" --role-session-name github-actions --web-identity-token "$TOKEN" --query Credentials --output json)
+          AK=$(echo "$C" | jq -r .AccessKeyId)
+          SK=$(echo "$C" | jq -r .SecretAccessKey)
+          ST=$(echo "$C" | jq -r .SessionToken)
+          echo "::add-mask::$SK"
+          echo "::add-mask::$ST"
+          {
+            echo "AWS_ACCESS_KEY_ID=$AK"
+            echo "AWS_SECRET_ACCESS_KEY=$SK"
+            echo "AWS_SESSION_TOKEN=$ST"
+            echo "AWS_DEFAULT_REGION=us-east-1"
+            echo "AWS_REGION=us-east-1"
+          } >> "$GITHUB_ENV"
       - id: ecr
         uses: aws-actions/amazon-ecr-login@v2
       - uses: docker/setup-buildx-action@v3
@@ -61,40 +83,35 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v4
-
-      # DEBUG: prints what GitHub sends to AWS (remove after fixing)
-      - name: Show OIDC claims (debug)
-        run: |
-          python3 - <<'PY'
-          import os, json, base64, urllib.request
-          req = urllib.request.Request(
-              os.environ["ACTIONS_ID_TOKEN_REQUEST_URL"] + "&audience=sts.amazonaws.com",
-              headers={"Authorization": "Bearer " + os.environ["ACTIONS_ID_TOKEN_REQUEST_TOKEN"]})
-          tok = json.load(urllib.request.urlopen(req))["value"]
-          p = tok.split(".")[1]
-          p += "=" * (-len(p) % 4)
-          c = json.loads(base64.urlsafe_b64decode(p))
-          print({k: c.get(k) for k in ("sub", "aud", "iss", "repository", "ref")})
-          PY
-
-      - uses: aws-actions/configure-aws-credentials@v4
+      - name: AWS login (OIDC action)
+        id: awslogin
+        continue-on-error: true
+        uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ env.ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
-
-      - name: Who am I (check)
-        run: aws sts get-caller-identity
-
+          disable-retry: true
+      - name: AWS login (CLI fallback)
+        if: steps.awslogin.outcome != 'success'
+        run: |
+          TOKEN=$(curl -sS -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sts.amazonaws.com" | jq -r .value)
+          echo "::add-mask::$TOKEN"
+          C=$(aws sts assume-role-with-web-identity --region us-east-1 --role-arn "$ROLE_ARN" --role-session-name github-actions --web-identity-token "$TOKEN" --query Credentials --output json)
+          AK=$(echo "$C" | jq -r .AccessKeyId)
+          SK=$(echo "$C" | jq -r .SecretAccessKey)
+          ST=$(echo "$C" | jq -r .SessionToken)
+          echo "::add-mask::$SK"
+          echo "::add-mask::$ST"
+          {
+            echo "AWS_ACCESS_KEY_ID=$AK"
+            echo "AWS_SECRET_ACCESS_KEY=$SK"
+            echo "AWS_SESSION_TOKEN=$ST"
+            echo "AWS_DEFAULT_REGION=us-east-1"
+            echo "AWS_REGION=us-east-1"
+          } >> "$GITHUB_ENV"
       - uses: azure/setup-helm@v4
-        with:
-          version: v3.17.3
-
       - name: Kubeconfig
         run: aws eks update-kubeconfig --name "$CLUSTER" --region "$AWS_REGION"
-
-      - name: Cluster access (check)
-        run: kubectl get nodes
-
       - name: Install AWS Load Balancer Controller
         run: |
           VPC_ID=$(aws ec2 describe-vpcs --filters Name=tag:Name,Values=project-bedrock-vpc --query 'Vpcs[0].VpcId' --output text)
@@ -105,7 +122,6 @@ jobs:
             --set clusterName="$CLUSTER" --set region="$AWS_REGION" --set vpcId="$VPC_ID" \
             --set serviceAccount.create=true --set serviceAccount.name=aws-load-balancer-controller \
             --wait --timeout 5m
-
       - name: Deploy Online Boutique
         run: |
           ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
@@ -121,10 +137,8 @@ jobs:
             --set images.tag="$TAG" \
             --set cartDatabase.connectionString="$REDIS" \
             --wait --timeout 10m
-
       - name: Apply ingress
         run: kubectl apply -f k8s/ingress.yaml
-
       - name: Health check through the ALB
         run: |
           ALB=""
